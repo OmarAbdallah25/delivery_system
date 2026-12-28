@@ -53,6 +53,19 @@ services:
       - delivery-net
     restart: on-failure
 
+  drivers-db:
+    image: mongo:8.0
+    container_name: drivers-db
+    volumes:
+      - drivers-data:/data/db
+    networks:
+      - delivery-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   driver-service:
     build:
       context: .
@@ -61,7 +74,10 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      drivers-db:
+        condition: service_healthy
     environment:
+      MONGO_URI: mongodb://drivers-db:27017/drivers
       KAFKA_BROKER: kafka:29092
       DRIVER_SERVICE_PORT: 50052
       PROTO_DIR: /app/proto
@@ -109,6 +125,9 @@ services:
     networks:
       - delivery-net
     restart: on-failure
+
+volumes:
+  drivers-data:
 
 networks:
   delivery-net:

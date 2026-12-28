@@ -1,51 +1,42 @@
-const { createRxDatabase, addRxPlugin } = require('rxdb');
-const { getRxStorageLevelDB }            = require('rxdb-storage-leveldb');
-const path                               = require('path');
+const { MongoClient } = require('mongodb');
 
-// ─── Schéma de la collection "drivers" ────────────────────────────────────────
-const driverSchema = {
-  version: 0,
-  primaryKey: 'driver_id',
-  type: 'object',
-  properties: {
-    driver_id:        { type: 'string', maxLength: 36 },
-    name:             { type: 'string' },
-    phone:            { type: 'string' },
-    vehicle:          { type: 'string' },
-    available:        { type: 'boolean' },
-    latitude:         { type: 'number' },
-    longitude:        { type: 'number' },
-    current_order_id: { type: 'string' },
-    created_at:       { type: 'string' }
-  },
-  required: ['driver_id', 'name', 'phone', 'vehicle']
-};
+// L'adresse vient de l'environnement : la même image marche en local et sur AWS
+const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/drivers';
+const client = new MongoClient(MONGO_URI);
 
-// ─── Instance RxDB (singleton) ─────────────────────────────────────────────────
+// ─── Connexion (une seule fois, réutilisée ensuite) ────────────────────────────
 let driversCollection = null;
 
 async function getCollection() {
   if (driversCollection) return driversCollection;
 
-  const db = await createRxDatabase({
-    name: path.join(__dirname, 'drivers_rxdb'),   // dossier LevelDB
-    storage: getRxStorageLevelDB()
-  });
+  await client.connect();
+  const col = client.db().collection('drivers');
+  await col.createIndex({ driver_id: 1 }, { unique: true }); // pas deux livreurs avec le même id
 
-  await db.addCollections({
-    drivers: { schema: driverSchema }
-  });
-
-  driversCollection = db.drivers;
-  console.log('[Driver-RxDB] Base de données RxDB+LevelDB initialisée (drivers_rxdb/)');
+  driversCollection = col;
+  console.log('[Driver-DB] Connecté à MongoDB');
   return driversCollection;
+}
+
+// _id est l'identifiant interne de MongoDB : on ne le renvoie pas
+const SANS_ID = { _id: 0 };
+
+// Modifie un livreur et renvoie sa nouvelle version (null s'il n'existe pas)
+async function updateDriver(driver_id, changes) {
+  const col = await getCollection();
+  return col.findOneAndUpdate(
+    { driver_id },
+    { $set: changes },
+    { returnDocument: 'after', projection: SANS_ID }
+  );
 }
 
 // ─── CRUD ──────────────────────────────────────────────────────────────────────
 
 async function createDriver({ driver_id, name, phone, vehicle }) {
   const col = await getCollection();
-  const doc = await col.insert({
+  await col.insertOne({
     driver_id,
     name,
     phone,
@@ -56,45 +47,29 @@ async function createDriver({ driver_id, name, phone, vehicle }) {
     current_order_id: '',
     created_at:       new Date().toISOString()
   });
-  return doc.toJSON();
+  return getDriverById(driver_id);
 }
 
 async function getDriverById(driver_id) {
   const col = await getCollection();
-  const doc = await col.findOne(driver_id).exec();
-  return doc ? doc.toJSON() : null;
+  return col.findOne({ driver_id }, { projection: SANS_ID });
 }
 
 async function updateDriverLocation(driver_id, latitude, longitude) {
-  const col = await getCollection();
-  const doc = await col.findOne(driver_id).exec();
-  if (!doc) return null;
-  await doc.patch({ latitude, longitude });
-  return doc.toJSON();
+  return updateDriver(driver_id, { latitude, longitude });
 }
 
 async function updateDriverAvailability(driver_id, available) {
-  const col = await getCollection();
-  const doc = await col.findOne(driver_id).exec();
-  if (!doc) return null;
-  await doc.patch({ available });
-  return doc.toJSON();
+  return updateDriver(driver_id, { available });
 }
 
 async function assignDriverToOrder(driver_id, order_id) {
-  const col = await getCollection();
-  const doc = await col.findOne(driver_id).exec();
-  if (!doc) return null;
-  await doc.patch({ current_order_id: order_id, available: false });
-  return doc.toJSON();
+  return updateDriver(driver_id, { current_order_id: order_id, available: false });
 }
 
 async function getAvailableDrivers() {
   const col = await getCollection();
-  const docs = await col.find({
-    selector: { available: { $eq: true } }
-  }).exec();
-  return docs.map(d => d.toJSON());
+  return col.find({ available: true }, { projection: SANS_ID }).toArray();
 }
 
 module.exports = {

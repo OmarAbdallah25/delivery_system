@@ -203,7 +203,7 @@ async function main() {
       }
       server.start();
       console.log(`\n✅ Driver Service (gRPC) démarré sur le port ${port}`);
-      console.log(`   DB: RxDB + LevelDB (drivers_rxdb/)`);
+      console.log(`   DB: MongoDB`);
       console.log(`   Kafka Topics consommés: order.created`);
       console.log(`   Kafka Topics produits: delivery.assigned, driver.location.updated\n`);
     }
