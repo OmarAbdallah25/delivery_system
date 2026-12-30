@@ -27,5 +27,24 @@ pipeline {
                 '''
             }
         }
+
+        // Trivy cherche les vulnérabilités connues dans chaque image
+        stage('Scan') {
+            steps {
+                sh '''
+                    echec=0
+                    for s in $SERVICES; do
+                        docker run --rm \
+                            -v /var/run/docker.sock:/var/run/docker.sock \
+                            -v trivy-cache:/root/.cache \
+                            aquasec/trivy:0.76.2 image --scanners vuln --table-mode detailed \
+                            --severity CRITICAL --exit-code 1 --no-progress \
+                            "delivery/$s:$TAG" || echec=1
+                    done
+                    # On scanne les 4 images avant d'arrêter, pour tout voir d'un coup
+                    exit $echec
+                '''
+            }
+        }
     }
 }
