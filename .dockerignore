@@ -1,0 +1,20 @@
+# Ce qui ne doit jamais entrer dans une image
+
+# Installées par npm ci dans l'image, pas copiées depuis le PC
+**/node_modules
+
+# Secrets et données locales
+**/.env
+**/.env.*
+**/*.db
+**/data
+**/*.log
+
+# Inutile pour faire tourner un service
+.git
+.gitignore
+.dockerignore
+**/Dockerfile
+docker-compose*.yml
+docs
+**/*.md
