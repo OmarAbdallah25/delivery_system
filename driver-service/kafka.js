@@ -1,13 +1,23 @@
 const { Kafka } = require('kafkajs');
+const config = require('./config');
 
 const kafka = new Kafka({
   clientId: 'driver-service',
-  brokers: [process.env.KAFKA_BROKER || 'localhost:9092'],
+  brokers: [config.KAFKA_BROKER],
   retry: { initialRetryTime: 3000, retries: 5 }
 });
 
 const producer = kafka.producer();
 const consumer = kafka.consumer({ groupId: 'driver-service-group' });
+
+// Le consommateur envoie un "battement" à Kafka toutes les quelques secondes:
+// sans battement depuis 30 s, on considère Kafka perdu
+let lastHeartbeat = 0;
+consumer.on(consumer.events.HEARTBEAT, () => { lastHeartbeat = Date.now(); });
+
+function isKafkaReady() {
+  return Date.now() - lastHeartbeat < 30000;
+}
 
 // Topics utilisés par ce microservice
 const TOPICS = {
@@ -19,12 +29,18 @@ const TOPICS = {
 // Callback appelé quand une nouvelle commande est détectée
 let onOrderCreatedCallback = null;
 
+// Sans Kafka, le service ne peut pas travailler: il s'arrête et Docker le relance
+function stopService(err) {
+  console.error('[Driver-Kafka] Kafka injoignable, arrêt du service:', err.message);
+  process.exit(1);
+}
+
 async function connectProducer() {
   try {
     await producer.connect();
     console.log('[Driver-Kafka] Producteur connecté');
   } catch (err) {
-    console.error('[Driver-Kafka] Erreur producteur:', err.message);
+    stopService(err);
   }
 }
 
@@ -51,7 +67,7 @@ async function startConsumer(handleOrderCreated) {
 
     console.log('[Driver-Kafka] Consommateur démarré - écoute: order.created');
   } catch (err) {
-    console.error('[Driver-Kafka] Erreur consommateur:', err.message);
+    stopService(err);
   }
 }
 
@@ -67,4 +83,4 @@ async function publishEvent(topic, eventData) {
   }
 }
 
-module.exports = { connectProducer, startConsumer, publishEvent, TOPICS };
+module.exports = { connectProducer, startConsumer, publishEvent, isKafkaReady, TOPICS };

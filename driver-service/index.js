@@ -3,12 +3,13 @@ const protoLoader = require('@grpc/proto-loader');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 
+const config = require('./config');
+const { startMonitoring, measureAll } = require('./monitoring');
 const db = require('./db');
-const { connectProducer, startConsumer, publishEvent, TOPICS } = require('./kafka');
+const { connectProducer, startConsumer, publishEvent, isKafkaReady, TOPICS } = require('./kafka');
 
 // ─── Chargement du fichier .proto ──────────────────────────────────────────────
-const PROTO_DIR  = process.env.PROTO_DIR || path.join(__dirname, '../proto');
-const PROTO_PATH = path.join(PROTO_DIR, 'driver.proto');
+const PROTO_PATH = path.join(config.PROTO_DIR, 'driver.proto');
 
 const packageDefinition = protoLoader.loadSync(PROTO_PATH, {
   keepCase: true,
@@ -36,6 +37,7 @@ async function registerDriver(call, callback) {
     const driver = await db.createDriver({ driver_id: uuidv4(), name, phone, vehicle });
     console.log(`[Driver-gRPC] Livreur enregistré: ${driver.driver_id}`);
     callback(null, driver);
+    onDriverFree();
   } catch (err) {
     callback({ code: grpc.status.INTERNAL, message: err.message });
   }
@@ -100,6 +102,7 @@ async function updateAvailability(call, callback) {
       });
     }
     callback(null, driver);
+    if (available) onDriverFree();
   } catch (err) {
     callback({ code: grpc.status.INTERNAL, message: err.message });
   }
@@ -146,55 +149,91 @@ async function assignDriver(call, callback) {
   }
 }
 
-// ─── Handler Kafka: auto-assignation quand une commande est créée ─────────────
-async function handleOrderCreated(orderData) {
-  console.log(`[Driver-Kafka] Nouvelle commande reçue, recherche d'un livreur disponible...`);
+// ─── Auto-assignation: la file d'attente ───────────────────────────────────────
 
-  const availableDrivers = await db.getAvailableDrivers();
-  if (availableDrivers.length === 0) {
-    console.log('[Driver-Kafka] Aucun livreur disponible pour le moment');
-    return;
+// Donne les commandes en attente aux livreurs libres, la plus ancienne d'abord
+async function serveWaitingOrders() {
+  while (true) {
+    const [driver] = await db.getAvailableDrivers();
+    if (!driver) {
+      console.log('[Driver-File] Aucun livreur libre, les commandes restent en attente');
+      return;
+    }
+
+    const order = await db.takeOldestWaitingOrder();
+    if (!order) return; // file vide
+
+    try {
+      await db.assignDriverToOrder(driver.driver_id, order.order_id);
+    } catch (err) {
+      await db.addWaitingOrder(order); // échec: la commande reprend sa place
+      throw err;
+    }
+
+    await publishEvent(TOPICS.DELIVERY_ASSIGNED, {
+      order_id: order.order_id,
+      client_id: order.client_id,
+      driver_id: driver.driver_id,
+      driver_name: driver.name,
+      driver_phone: driver.phone,
+      timestamp: new Date().toISOString()
+    });
+
+    console.log(`[Driver-File] Livreur ${driver.name} assigné à la commande ${order.order_id}`);
   }
+}
 
-  // Assigner le premier livreur disponible (logique simplifiée)
-  const driver = availableDrivers[0];
-  await db.assignDriverToOrder(driver.driver_id, orderData.order_id);
+// Un seul passage à la fois: sinon deux commandes pourraient prendre le même livreur
+let lastRun = Promise.resolve();
+function runQueue() {
+  lastRun = lastRun.catch(() => {}).then(serveWaitingOrders);
+  return lastRun;
+}
 
-  publishEvent(TOPICS.DELIVERY_ASSIGNED, {
+// Une commande arrive: elle entre dans la file, puis on sert la file
+async function handleOrderCreated(orderData) {
+  await db.addWaitingOrder({
     order_id: orderData.order_id,
     client_id: orderData.client_id,
-    driver_id: driver.driver_id,
-    driver_name: driver.name,
-    driver_phone: driver.phone,
-    timestamp: new Date().toISOString()
+    waiting_since: new Date(orderData.timestamp) // l'heure de la commande, pas celle du message
   });
+  await runQueue();
+}
 
-  console.log(`[Driver-Kafka] Livreur ${driver.name} auto-assigné à la commande ${orderData.order_id}`);
+// Un livreur se libère: on sert la file, sans faire attendre celui qui a appelé
+function onDriverFree() {
+  runQueue().catch((err) => console.error('[Driver-File] Erreur:', err.message));
 }
 
 // ─── Démarrage du serveur gRPC ─────────────────────────────────────────────────
+let grpcStarted = false;
+
 async function main() {
-  
+  // En premier: /health répond déjà pendant que Kafka se connecte
+  startMonitoring(async () => ({
+    grpc:     grpcStarted,
+    kafka:    isKafkaReady(),
+    database: await db.isDbReady()
+  }));
 
   // Connecter Kafka
   await connectProducer();
   await startConsumer(handleOrderCreated);
+  onDriverFree(); // au démarrage: servir les commandes restées en attente
 
   const server = new grpc.Server();
 
-  server.addService(driverProto.DriverService.service, {
+  server.addService(driverProto.DriverService.service, measureAll({
     registerDriver,
     getDriver,
     updateLocation,
     updateAvailability,
     getAvailableDrivers,
     assignDriver
-  });
-
-  const PORT = process.env.DRIVER_SERVICE_PORT || '50052';
+  }));
 
   server.bindAsync(
-    `0.0.0.0:${PORT}`,
+    `0.0.0.0:${config.PORT}`,
     grpc.ServerCredentials.createInsecure(),
     (err, port) => {
       if (err) {
@@ -202,6 +241,7 @@ async function main() {
         process.exit(1);
       }
       server.start();
+      grpcStarted = true;
       console.log(`\n✅ Driver Service (gRPC) démarré sur le port ${port}`);
       console.log(`   DB: MongoDB`);
       console.log(`   Kafka Topics consommés: order.created`);

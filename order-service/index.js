@@ -3,12 +3,13 @@ const protoLoader = require('@grpc/proto-loader');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 
+const config = require('./config');
+const { startMonitoring, measureAll } = require('./monitoring');
 const db = require('./db');
-const { connectProducer, publishEvent, TOPICS } = require('./kafka');
+const { connectProducer, startConsumer, publishEvent, isKafkaReady, TOPICS } = require('./kafka');
 
 // ─── Chargement du fichier .proto ──────────────────────────────────────────────
-const PROTO_DIR  = process.env.PROTO_DIR || path.join(__dirname, '../proto');
-const PROTO_PATH = path.join(PROTO_DIR, 'order.proto');
+const PROTO_PATH = path.join(config.PROTO_DIR, 'order.proto');
 
 const packageDefinition = protoLoader.loadSync(PROTO_PATH, {
   keepCase: true,
@@ -166,24 +167,52 @@ function deleteOrder(call, callback) {
   }
 }
 
+// ─── Handler Kafka: un livreur a été assigné à une commande ───────────────────
+async function handleDeliveryAssigned(data) {
+  const { order_id, driver_id } = data;
+
+  const order = db.getOrderById(order_id);
+  if (!order) {
+    console.warn(`[Order-Kafka] Commande ${order_id} introuvable, message ignoré`);
+    return;
+  }
+
+  // Une commande déjà en route, livrée ou annulée ne revient pas en arrière
+  if (!['PENDING', 'ASSIGNED'].includes(order.status)) {
+    console.warn(`[Order-Kafka] Commande ${order_id} déjà ${order.status}, message ignoré`);
+    return;
+  }
+
+  db.updateOrderStatus(order_id, 'ASSIGNED', driver_id);
+  console.log(`[Order-Kafka] Commande ${order_id} → ASSIGNED (livreur ${driver_id})`);
+}
+
 // ─── Démarrage du serveur gRPC ─────────────────────────────────────────────────
+let grpcStarted = false;
+
 async function main() {
+  // En premier: /health répond déjà pendant que Kafka se connecte
+  startMonitoring(async () => ({
+    grpc:     grpcStarted,
+    kafka:    isKafkaReady(),
+    database: await db.isDbReady()
+  }));
+
   await connectProducer();
+  await startConsumer(handleDeliveryAssigned);
 
   const server = new grpc.Server();
 
-  server.addService(orderProto.OrderService.service, {
+  server.addService(orderProto.OrderService.service, measureAll({
     createOrder,
     getOrder,
     updateOrderStatus,
     listOrders,
     deleteOrder
-  });
-
-  const PORT = process.env.ORDER_SERVICE_PORT || '50051';
+  }));
 
   server.bindAsync(
-    `0.0.0.0:${PORT}`,
+    `0.0.0.0:${config.PORT}`,
     grpc.ServerCredentials.createInsecure(),
     (err, port) => {
       if (err) {
@@ -191,9 +220,11 @@ async function main() {
         process.exit(1);
       }
       server.start();
+      grpcStarted = true;
       console.log(`\n✅ Order Service (gRPC) démarré sur le port ${port}`);
       console.log(`   DB: SQLite3 (orders.db)`);
-      console.log(`   Kafka Topics produits: order.created, order.status.updated\n`);
+      console.log(`   Kafka Topics produits: order.created, order.status.updated`);
+      console.log(`   Kafka Topics consommés: delivery.assigned\n`);
     }
   );
 }

@@ -1,11 +1,12 @@
 const { MongoClient } = require('mongodb');
+const { MONGO_URI } = require('./config');
 
 // L'adresse vient de l'environnement : la même image marche en local et sur AWS
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/drivers';
 const client = new MongoClient(MONGO_URI);
 
 // ─── Connexion (une seule fois, réutilisée ensuite) ────────────────────────────
 let driversCollection = null;
+let waitingCollection = null;
 
 async function getCollection() {
   if (driversCollection) return driversCollection;
@@ -17,6 +18,18 @@ async function getCollection() {
   driversCollection = col;
   console.log('[Driver-DB] Connecté à MongoDB');
   return driversCollection;
+}
+
+// Les commandes qui attendent un livreur, dans la même base
+async function getWaitingCollection() {
+  if (waitingCollection) return waitingCollection;
+
+  await client.connect();
+  const col = client.db().collection('waiting_orders');
+  await col.createIndex({ order_id: 1 }, { unique: true }); // pas deux fois la même commande
+
+  waitingCollection = col;
+  return waitingCollection;
 }
 
 // _id est l'identifiant interne de MongoDB : on ne le renvoie pas
@@ -72,11 +85,44 @@ async function getAvailableDrivers() {
   return col.find({ available: true }, { projection: SANS_ID }).toArray();
 }
 
+// ─── File d'attente des commandes sans livreur ─────────────────────────────────
+
+// Ajoute une commande à la file (sans effet si elle y est déjà)
+async function addWaitingOrder({ order_id, client_id, waiting_since }) {
+  const col = await getWaitingCollection();
+  await col.updateOne(
+    { order_id },
+    { $setOnInsert: { client_id, waiting_since } },
+    { upsert: true }
+  );
+}
+
+// Sort la plus ancienne commande de la file (null si la file est vide)
+async function takeOldestWaitingOrder() {
+  const col = await getWaitingCollection();
+  return col.findOneAndDelete({}, { sort: { waiting_since: 1 }, projection: SANS_ID });
+}
+
+async function countWaitingOrders() {
+  const col = await getWaitingCollection();
+  return col.countDocuments();
+}
+
+// La base répond-elle ? (pour /ready)
+async function isDbReady() {
+  await client.db().command({ ping: 1 });
+  return true;
+}
+
 module.exports = {
+  isDbReady,
+  countWaitingOrders,
   createDriver,
   getDriverById,
   updateDriverLocation,
   updateDriverAvailability,
   assignDriverToOrder,
-  getAvailableDrivers
+  getAvailableDrivers,
+  addWaitingOrder,
+  takeOldestWaitingOrder
 };

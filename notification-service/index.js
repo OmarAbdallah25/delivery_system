@@ -3,12 +3,13 @@ const protoLoader = require('@grpc/proto-loader');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 
+const config = require('./config');
+const { startMonitoring, measureAll } = require('./monitoring');
 const db = require('./db');
-const { startConsumer, TOPICS } = require('./kafka');
+const { startConsumer, isKafkaReady, TOPICS } = require('./kafka');
 
 // ─── Chargement du fichier .proto ──────────────────────────────────────────────
-const PROTO_DIR  = process.env.PROTO_DIR || path.join(__dirname, '../proto');
-const PROTO_PATH = path.join(PROTO_DIR, 'notification.proto');
+const PROTO_PATH = path.join(config.PROTO_DIR, 'notification.proto');
 
 const packageDefinition = protoLoader.loadSync(PROTO_PATH, {
   keepCase: true,
@@ -156,20 +157,27 @@ function handleKafkaEvent(topic, data) {
 }
 
 // ─── Démarrage ────────────────────────────────────────────────────────────────
+let grpcStarted = false;
+
 async function main() {
+  // En premier: /health répond déjà pendant que Kafka se connecte
+  startMonitoring(async () => ({
+    grpc:     grpcStarted,
+    kafka:    isKafkaReady(),
+    database: await db.isDbReady()
+  }));
+
   await startConsumer(handleKafkaEvent);
 
   const server = new grpc.Server();
 
-  server.addService(notifProto.NotificationService.service, {
+  server.addService(notifProto.NotificationService.service, measureAll({
     sendNotification,
     getNotifications
-  });
-
-  const PORT = process.env.NOTIF_SERVICE_PORT || '50053';
+  }));
 
   server.bindAsync(
-    `0.0.0.0:${PORT}`,
+    `0.0.0.0:${config.PORT}`,
     grpc.ServerCredentials.createInsecure(),
     (err, port) => {
       if (err) {
@@ -177,6 +185,7 @@ async function main() {
         process.exit(1);
       }
       server.start();
+      grpcStarted = true;
       console.log(`\n✅ Notification Service (gRPC) démarré sur le port ${port}`);
       console.log(`   DB: SQLite3 (notifications.db)`);
       console.log(`   Kafka Topics consommés: delivery.assigned, order.status.updated, driver.location.updated\n`);

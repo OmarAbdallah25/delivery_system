@@ -1,7 +1,12 @@
 const Database = require('better-sqlite3');
+const fs = require('fs');
 const path = require('path');
+const { DATA_DIR } = require('./config');
 
-const db = new Database(path.join(__dirname, 'notifications.db'));
+// Les données vont dans un dossier à part : c'est lui qu'on relie au volume
+fs.mkdirSync(DATA_DIR, { recursive: true }); // le crée s'il n'existe pas
+
+const db = new Database(path.join(DATA_DIR, 'notifications.db'));
 db.pragma('journal_mode = WAL');
 
 db.exec(`
@@ -35,4 +40,9 @@ function getNotificationsByRecipient(recipient_id) {
   return db.prepare('SELECT * FROM notifications WHERE recipient_id = ? ORDER BY created_at DESC').all(recipient_id);
 }
 
-module.exports = { saveNotification, getNotificationById, getNotificationsByRecipient };
+// La base répond-elle ? (pour /ready)
+function isDbReady() {
+  return Boolean(db.prepare('SELECT 1').get());
+}
+
+module.exports = { isDbReady, saveNotification, getNotificationById, getNotificationsByRecipient };

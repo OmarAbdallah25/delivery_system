@@ -1,8 +1,13 @@
 const Database = require('better-sqlite3');
+const fs = require('fs');
 const path = require('path');
+const { DATA_DIR } = require('./config');
+
+// Les données vont dans un dossier à part : c'est lui qu'on relie au volume
+fs.mkdirSync(DATA_DIR, { recursive: true }); // le crée s'il n'existe pas
 
 // Connexion à la base de données SQLite3
-const db = new Database(path.join(__dirname, 'orders.db'));
+const db = new Database(path.join(DATA_DIR, 'orders.db'));
 
 // Activation des foreign keys et du mode WAL pour de meilleures performances
 db.pragma('journal_mode = WAL');
@@ -71,4 +76,9 @@ function formatOrder(row) {
   };
 }
 
-module.exports = { createOrder, getOrderById, updateOrderStatus, listOrdersByClient, deleteOrder };
+// La base répond-elle ? (pour /ready)
+function isDbReady() {
+  return Boolean(db.prepare('SELECT 1').get());
+}
+
+module.exports = { isDbReady, createOrder, getOrderById, updateOrderStatus, listOrdersByClient, deleteOrder };

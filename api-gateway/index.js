@@ -6,12 +6,16 @@ const { ApolloServer } = require('apollo-server-express');
 const { typeDefs, resolvers } = require('./graphql/schema');
 const restRoutes = require('./rest/routes');
 
-const PORT = process.env.PORT || 3000;
+const config = require('./config');
+const { measureHttp, startMonitoring } = require('./monitoring');
+
+const PORT = config.PORT;
 
 async function startServer() {
   const app = express();
 
   // ── Middlewares ──────────────────────────────────────────────────────────────
+  app.use(measureHttp);
   app.use(cors());
   app.use(bodyParser.json());
 
@@ -24,10 +28,7 @@ async function startServer() {
       status: 'OK',
       service: 'API Gateway',
       timestamp: new Date().toISOString(),
-      endpoints: {
-        rest: 'http://localhost:3000/api',
-        graphql: 'http://localhost:3000/graphql'
-      }
+      endpoints: { rest: '/api', graphql: '/graphql' }
     });
   });
 
@@ -42,6 +43,8 @@ async function startServer() {
     }
   });
 
+  startMonitoring();
+
   await apolloServer.start();
   apolloServer.applyMiddleware({ app, path: '/graphql' });
 
@@ -55,9 +58,9 @@ async function startServer() {
     console.log(`║  Health  → http://localhost:${PORT}/health           ║`);
     console.log('╠══════════════════════════════════════════════════════╣');
     console.log('║  Microservices connectés via gRPC:                   ║');
-    console.log('║    Order Service      → localhost:50051              ║');
-    console.log('║    Driver Service     → localhost:50052              ║');
-    console.log('║    Notification Svc   → localhost:50053              ║');
+    console.log(`║    Order Service      → ${config.ORDER_SERVICE_ADDR}`);
+    console.log(`║    Driver Service     → ${config.DRIVER_SERVICE_ADDR}`);
+    console.log(`║    Notification Svc   → ${config.NOTIF_SERVICE_ADDR}`);
     console.log('╚══════════════════════════════════════════════════════╝\n');
   });
 }

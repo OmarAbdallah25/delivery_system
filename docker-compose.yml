@@ -46,11 +46,22 @@ services:
     environment:
       KAFKA_BROKER: kafka:29092
       ORDER_SERVICE_PORT: 50051
+      MONITORING_PORT: 9101
+      APP_ENV: production
       PROTO_DIR: /app/proto
+      DATA_DIR: /app/data
+    volumes:
+      - orders-data:/app/data
     ports:
       - "50051:50051"
     networks:
       - delivery-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9101/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
     restart: on-failure
 
   drivers-db:
@@ -80,11 +91,19 @@ services:
       MONGO_URI: mongodb://drivers-db:27017/drivers
       KAFKA_BROKER: kafka:29092
       DRIVER_SERVICE_PORT: 50052
+      MONITORING_PORT: 9102
+      APP_ENV: production
       PROTO_DIR: /app/proto
     ports:
       - "50052:50052"
     networks:
       - delivery-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9102/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
     restart: on-failure
 
   notification-service:
@@ -98,11 +117,22 @@ services:
     environment:
       KAFKA_BROKER: kafka:29092
       NOTIF_SERVICE_PORT: 50053
+      MONITORING_PORT: 9103
+      APP_ENV: production
       PROTO_DIR: /app/proto
+      DATA_DIR: /app/data
+    volumes:
+      - notifications-data:/app/data
     ports:
       - "50053:50053"
     networks:
       - delivery-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9103/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
     restart: on-failure
 
   api-gateway:
@@ -111,11 +141,16 @@ services:
       dockerfile: api-gateway/Dockerfile
     container_name: api-gateway
     depends_on:
-      - order-service
-      - driver-service
-      - notification-service
+      order-service:
+        condition: service_healthy
+      driver-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
     environment:
       PORT: 3000
+      MONITORING_PORT: 9100
+      APP_ENV: production
       ORDER_SERVICE_ADDR: order-service:50051
       DRIVER_SERVICE_ADDR: driver-service:50052
       NOTIF_SERVICE_ADDR: notification-service:50053
@@ -124,10 +159,18 @@ services:
       - "3000:3000"
     networks:
       - delivery-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
     restart: on-failure
 
 volumes:
   drivers-data:
+  orders-data:
+  notifications-data:
 
 networks:
   delivery-net:

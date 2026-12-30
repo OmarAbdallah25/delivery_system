@@ -3,7 +3,8 @@ const protoLoader = require('@grpc/proto-loader');
 const path = require('path');
 const util = require('util');
 
-const PROTO_DIR = process.env.PROTO_DIR || path.join(__dirname, '../../proto');
+const config = require('../config');
+const { PROTO_DIR } = config;
 
 const loaderOptions = {
   keepCase: true,
@@ -20,17 +21,17 @@ const notifPkg  = grpc.loadPackageDefinition(protoLoader.loadSync(path.join(PROT
 
 // ─── Création des clients gRPC (connexion aux microservices) ──────────────────
 const orderClient = new orderPkg.OrderService(
-  process.env.ORDER_SERVICE_ADDR || 'localhost:50051',
+  config.ORDER_SERVICE_ADDR,
   grpc.credentials.createInsecure()
 );
 
 const driverClient = new driverPkg.DriverService(
-  process.env.DRIVER_SERVICE_ADDR || 'localhost:50052',
+  config.DRIVER_SERVICE_ADDR,
   grpc.credentials.createInsecure()
 );
 
 const notifClient = new notifPkg.NotificationService(
-  process.env.NOTIF_SERVICE_ADDR || 'localhost:50053',
+  config.NOTIF_SERVICE_ADDR,
   grpc.credentials.createInsecure()
 );
 
