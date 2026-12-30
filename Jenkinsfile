@@ -6,6 +6,7 @@ pipeline {
         SERVICES = 'api-gateway order-service driver-service notification-service'
         // Le tag des images = le début du hash du commit
         TAG = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+        AWS_REGION = 'us-east-1'
     }
 
     stages {
@@ -44,6 +45,36 @@ pipeline {
                     # On scanne les 4 images avant d'arrêter, pour tout voir d'un coup
                     exit $echec
                 '''
+            }
+        }
+
+        // On arrive ici seulement si aucune image n'a de vulnérabilité critique
+        stage('Push') {
+            steps {
+                // Les clés AWS viennent de Jenkins, jamais du dépôt Git
+                withCredentials([file(credentialsId: 'aws_lab', variable: 'AWS_FILE')]) {
+                    sh '''
+                        aws="docker run --rm -v jenkins_home:/var/jenkins_home:ro \
+                            -e AWS_SHARED_CREDENTIALS_FILE=$AWS_FILE -e AWS_DEFAULT_REGION=$AWS_REGION \
+                            amazon/aws-cli:2.44.11"
+
+                        # L'adresse du registre dépend du compte AWS : on la demande à AWS
+                        COMPTE=$($aws sts get-caller-identity --query Account --output text)
+                        REGISTRE="$COMPTE.dkr.ecr.$AWS_REGION.amazonaws.com"
+
+                        # Mot de passe temporaire (12 h), oublié à la fin même en cas d'erreur
+                        trap 'docker logout "$REGISTRE"' EXIT
+                        $aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRE"
+
+                        for s in $SERVICES; do
+                            # Crée le dépôt de l'image s'il n'existe pas encore
+                            $aws ecr describe-repositories --repository-names "delivery/$s" > /dev/null \
+                                || $aws ecr create-repository --repository-name "delivery/$s"
+                            docker tag "delivery/$s:$TAG" "$REGISTRE/delivery/$s:$TAG"
+                            docker push "$REGISTRE/delivery/$s:$TAG"
+                        done
+                    '''
+                }
             }
         }
     }
