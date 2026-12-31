@@ -1,0 +1,38 @@
+# Où Grafana trouve les chiffres
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasource
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        url: http://prometheus:9090
+        isDefault: true
+        jsonData:
+          timeInterval: {{ .Values.prometheus.scrapeInterval }}
+---
+# Où Grafana trouve les tableaux de bord
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-provider
+data:
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: delivery
+        type: file
+        options:
+          path: /var/lib/dashboards
+---
+# Les tableaux de bord : tous les fichiers du dossier dashboards/
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+data:
+  {{- (.Files.Glob "dashboards/*.json").AsConfig | nindent 2 }}

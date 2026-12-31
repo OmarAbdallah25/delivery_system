@@ -7,3 +7,6 @@ prometheus:
   scrapeInterval: 15s
   retention: 2d
   storage: 2Gi
+
+grafana:
+  image: grafana/grafana:13.4.0-distroless
