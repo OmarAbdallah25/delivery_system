@@ -1,7 +1,7 @@
 # Les images construites par Jenkins. Les guillemets gardent le tag en texte
 image:
   repository: delivery
-  tag: "8914558"
+  tag: "3adb0c7"
 
 # Un bloc par microservice : seulement ce qui change de l'un à l'autre
 services:
