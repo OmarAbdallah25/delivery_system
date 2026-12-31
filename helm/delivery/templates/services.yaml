@@ -18,6 +18,10 @@ spec:
     metadata:
       labels:
         app: {{ $name }}
+      # Prometheus lit ces deux lignes pour trouver les métriques
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ $s.monitoringPort }}"
     spec:
       terminationGracePeriodSeconds: 5
       {{- if $s.volume }}

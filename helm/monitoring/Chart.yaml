@@ -1,0 +1,4 @@
+apiVersion: v2
+name: monitoring
+description: Prometheus et Grafana pour le système de livraison
+version: 0.1.0

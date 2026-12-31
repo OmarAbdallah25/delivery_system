@@ -1,0 +1,9 @@
+# Le namespace où tournent les microservices à surveiller
+appNamespace: default
+
+prometheus:
+  image: quay.io/prometheus/prometheus:v3.16.0
+  # Prometheus lit les métriques toutes les 15 secondes et les garde 2 jours
+  scrapeInterval: 15s
+  retention: 2d
+  storage: 2Gi

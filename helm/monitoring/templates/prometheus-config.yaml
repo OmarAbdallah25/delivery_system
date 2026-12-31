@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: {{ .Values.prometheus.scrapeInterval }}
+
+    scrape_configs:
+      - job_name: microservices
+        # La liste des Pods vient de Kubernetes : aucune adresse écrite ici
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ .Values.appNamespace }}]
+        relabel_configs:
+          # On garde seulement les Pods qui ont l'annotation scrape: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            regex: "true"
+            action: keep
+          # Adresse à lire = IP du Pod + port de l'annotation
+          - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            regex: (.+);(.+)
+            replacement: $1:$2
+            target_label: __address__
+          # Deux étiquettes lisibles sur chaque mesure : le service et le Pod
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: service
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
