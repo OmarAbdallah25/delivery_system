@@ -1,0 +1,4 @@
+apiVersion: v2
+name: delivery
+description: Système de livraison (4 microservices, Kafka, MongoDB)
+version: 0.1.0

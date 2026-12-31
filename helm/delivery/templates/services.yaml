@@ -1,0 +1,99 @@
+{{- range $name, $s := .Values.services }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  {{- if $s.volume }}
+  # Un seul Pod à la fois sur le fichier SQLite : l'ancien s'arrête avant le nouveau
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+    spec:
+      terminationGracePeriodSeconds: 5
+      {{- if $s.volume }}
+      # Le volume appartient au groupe du compte "node" (1000)
+      securityContext:
+        fsGroup: 1000
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $.Values.image.repository }}/{{ $name }}:{{ $.Values.image.tag }}
+          envFrom:
+            - configMapRef:
+                name: delivery-config
+            {{- if $s.secret }}
+            - secretRef:
+                name: {{ $s.secret }}
+            {{- end }}
+          env:
+            - name: {{ $s.portVariable }}
+              value: "{{ $s.port }}"
+            - name: MONITORING_PORT
+              value: "{{ $s.monitoringPort }}"
+            {{- if $s.volume }}
+            - name: DATA_DIR
+              value: /app/data
+            {{- end }}
+          # Ne répond plus : Kubernetes redémarre le conteneur
+          livenessProbe:
+            httpGet: { path: /health, port: {{ $s.healthPort }} }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          # Pas prêt : le Service ne lui envoie plus de demandes
+          readinessProbe:
+            httpGet: { path: {{ $s.readyPath }}, port: {{ $s.healthPort }} }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          {{- if $s.volume }}
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $s.volume }}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  {{- if $s.publicPort }}
+  type: LoadBalancer
+  {{- end }}
+  selector:
+    app: {{ $name }}
+  ports:
+    - name: {{ if $s.publicPort }}http{{ else }}grpc{{ end }}
+      port: {{ $s.publicPort | default $s.port }}
+      targetPort: {{ $s.port }}
+{{- if $s.volume }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $s.volume }}
+  # helm uninstall ne supprime pas les données
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+{{- end }}
+{{- end }}

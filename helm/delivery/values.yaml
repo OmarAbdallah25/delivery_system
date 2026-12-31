@@ -1,0 +1,39 @@
+# Les images construites par Jenkins. Les guillemets gardent le tag en texte
+image:
+  repository: delivery
+  tag: "4a393f7"
+
+# Un bloc par microservice : seulement ce qui change de l'un à l'autre
+services:
+  api-gateway:
+    port: 3000
+    portVariable: PORT
+    monitoringPort: 9100
+    healthPort: 3000
+    readyPath: /health
+    # Le seul service ouvert vers l'extérieur
+    publicPort: 8088
+
+  order-service:
+    port: 50051
+    portVariable: ORDER_SERVICE_PORT
+    monitoringPort: 9101
+    healthPort: 9101
+    readyPath: /ready
+    volume: orders-data
+
+  driver-service:
+    port: 50052
+    portVariable: DRIVER_SERVICE_PORT
+    monitoringPort: 9102
+    healthPort: 9102
+    readyPath: /ready
+    secret: drivers-db-secret
+
+  notification-service:
+    port: 50053
+    portVariable: NOTIF_SERVICE_PORT
+    monitoringPort: 9103
+    healthPort: 9103
+    readyPath: /ready
+    volume: notifications-data
