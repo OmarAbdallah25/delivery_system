@@ -1,0 +1,23 @@
+# La même application que argocd/application.yaml, avec les valeurs d'AWS
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: delivery
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/OmarAbdallah25/delivery_system.git
+    targetRevision: devops
+    path: helm/delivery
+    helm:
+      # values.yaml est lu d'abord, puis ce fichier remplace ce qui change
+      valueFiles:
+        - values-aws.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

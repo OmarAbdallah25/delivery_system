@@ -1,0 +1,7 @@
+# Seulement ce qui change sur AWS. Le reste vient de values.yaml
+image:
+  repository: 861381197226.dkr.ecr.us-east-1.amazonaws.com/delivery
+
+services:
+  api-gateway:
+    publicPort: 80

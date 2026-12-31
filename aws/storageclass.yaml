@@ -1,0 +1,16 @@
+# Les disques par défaut sur AWS : EBS gp3
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    # Utilisée par tous les PVC qui ne précisent rien
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+# Le disque part avec le PVC
+reclaimPolicy: Delete
+# Attendre le pod, pour créer le disque dans la même zone que lui
+volumeBindingMode: WaitForFirstConsumer
