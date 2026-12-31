@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: driver-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: driver-service
+  template:
+    metadata:
+      labels:
+        app: driver-service
+    spec:
+      terminationGracePeriodSeconds: 5
+      containers:
+        - name: driver-service
+          image: delivery/driver-service:4a393f7
+          envFrom:
+            - configMapRef:
+                name: delivery-config
+            - secretRef:
+                name: drivers-db-secret
+          env:
+            - name: DRIVER_SERVICE_PORT
+              value: "50052"
+            - name: MONITORING_PORT
+              value: "9102"
+          # Ne répond plus : Kubernetes redémarre le conteneur
+          livenessProbe:
+            httpGet: { path: /health, port: 9102 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          # Pas prêt : le Service ne lui envoie plus de demandes
+          readinessProbe:
+            httpGet: { path: /ready, port: 9102 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: driver-service
+spec:
+  selector:
+    app: driver-service
+  ports:
+    - name: grpc
+      port: 50052
+      targetPort: 50052

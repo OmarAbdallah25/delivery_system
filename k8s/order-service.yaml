@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orders-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+spec:
+  replicas: 1
+  # Un seul Pod à la fois sur le fichier SQLite : l'ancien s'arrête avant le nouveau
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: order-service
+  template:
+    metadata:
+      labels:
+        app: order-service
+    spec:
+      terminationGracePeriodSeconds: 5
+      # Le volume appartient au groupe du compte "node" (1000)
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: order-service
+          image: delivery/order-service:4a393f7
+          envFrom:
+            - configMapRef:
+                name: delivery-config
+          env:
+            - name: ORDER_SERVICE_PORT
+              value: "50051"
+            - name: MONITORING_PORT
+              value: "9101"
+            - name: DATA_DIR
+              value: "/app/data"
+          # Ne répond plus : Kubernetes redémarre le conteneur
+          livenessProbe:
+            httpGet: { path: /health, port: 9101 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          # Pas prêt : le Service ne lui envoie plus de demandes
+          readinessProbe:
+            httpGet: { path: /ready, port: 9101 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: orders-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+spec:
+  selector:
+    app: order-service
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: 50051

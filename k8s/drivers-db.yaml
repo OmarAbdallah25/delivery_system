@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: drivers-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: drivers-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: drivers-db
+  template:
+    metadata:
+      labels:
+        app: drivers-db
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:8.0
+          args: ["--wiredTigerCacheSizeGB", "0.25"]
+          # Le compte et le mot de passe viennent du Secret
+          envFrom:
+            - secretRef:
+                name: drivers-db-secret
+          readinessProbe:
+            tcpSocket: { port: 27017 }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 200Mi }
+            limits: { memory: 600Mi }
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: drivers-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: drivers-db
+spec:
+  selector:
+    app: drivers-db
+  ports:
+    - name: mongo
+      port: 27017
+      targetPort: 27017

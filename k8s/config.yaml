@@ -1,0 +1,11 @@
+# Les réglages communs : pas de secret ici
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: delivery-config
+data:
+  APP_ENV: production
+  KAFKA_BROKER: kafka:29092
+  ORDER_SERVICE_ADDR: order-service:50051
+  DRIVER_SERVICE_ADDR: driver-service:50052
+  NOTIF_SERVICE_ADDR: notification-service:50053
