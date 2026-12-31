@@ -17,6 +17,7 @@
 8. [Bases de données](#-bases-de-données)
 9. [Instructions d'installation et d'exécution](#-instructions-dinstallation-et-dexécution)
 10. [Tests & Démonstration](#-tests--démonstration)
+11. [Déploiement DevOps sur AWS](#déploiement-devops-sur-aws)
 
 ---
 
@@ -29,7 +30,7 @@ Il est composé de :
 - **1 API Gateway** exposant REST et GraphQL
 - **Kafka** comme broker de messages asynchrones
 - **gRPC + Protobuf** pour la communication inter-services
-- **2 types de bases de données** (SQLite3 SQL + RxDB NoSQL)
+- **2 types de bases de données** (SQLite3 SQL + MongoDB NoSQL)
 - **Docker Compose** pour l'orchestration
 
 ### Flux métier principal
@@ -71,8 +72,8 @@ Il est composé de :
 │  ORDER SERVICE  │   │  DRIVER SERVICE  │  │ NOTIFICATION SERVICE  │
 │   PORT: 50051   │   │   PORT: 50052    │  │     PORT: 50053       │
 │                 │   │                  │  │                       │
-│   SQLite3       │   │  RxDB + LevelDB  │  │      SQLite3          │
-│  (orders.db)    │   │ (drivers_rxdb/)  │  │ (notifications.db)    │
+│   SQLite3       │   │     MongoDB      │  │      SQLite3          │
+│  (orders.db)    │   │   (drivers-db)   │  │ (notifications.db)    │
 └────────┬────────┘   └────────┬─────────┘  └──────────┬────────────┘
          │                     │                        │
          │      ┌──────────────▼────────────────────────▼──────────┐
@@ -93,7 +94,7 @@ Il est composé de :
 | Service | Port | Base de données | Rôle |
 |---|---|---|---|
 | **Order Service** | `50051` | SQLite3 | Gestion du cycle de vie des commandes |
-| **Driver Service** | `50052` | RxDB + LevelDB | Gestion des livreurs et assignations |
+| **Driver Service** | `50052` | MongoDB | Gestion des livreurs et assignations |
 | **Notification Service** | `50053` | SQLite3 | Envoi et stockage des notifications |
 | **API Gateway** | `3000` | — | Point d'entrée REST + GraphQL |
 
@@ -337,9 +338,9 @@ query {
 
 ---
 
-### Driver Service — RxDB + LevelDB
+### Driver Service — MongoDB
 
-**Dossier :** `driver-service/drivers_rxdb/` | **Lib :** `rxdb` + `rxdb-storage-leveldb` (NoSQL réactif)
+**Conteneur :** `drivers-db` | **Lib :** `mongodb`
 
 | Champ | Type | Description |
 |---|---|---|
@@ -451,7 +452,7 @@ delivery_system/
 │   └── package.json
 ├── driver-service/
 │   ├── index.js          # Serveur gRPC + consommateur Kafka
-│   ├── db.js             # Couche RxDB + LevelDB
+│   ├── db.js             # Couche MongoDB
 │   ├── kafka.js          # Producteur/consommateur Kafka
 │   └── package.json
 ├── notification-service/
@@ -552,6 +553,25 @@ Le type `Mutation` expose 7 opérations d'écriture :
 7. updateDriverLocation    → GPS mis à jour
 8. notifications(client)   → nouvelle notification STATUS_UPDATE
 ```
+
+---
+
+## Déploiement DevOps sur AWS
+
+Mini-projet DevOps 2026-27 : images Docker, pipeline Jenkins, Amazon ECR, Amazon EKS, Helm, Argo CD, Prometheus et Grafana.
+
+**[Rapport complet (PDF)](docs/rapport-devops.pdf)** : prérequis, installation, déploiement, tests, captures et suppression des ressources.
+
+![Architecture AWS](docs/architecture-aws.png)
+
+| Fichier ou dossier | Contenu |
+|---|---|
+| `*/Dockerfile`, `docker-compose.yml` | Images des 4 microservices et environnement local |
+| `Jenkinsfile` | Build, scan Trivy, push sur ECR, mise à jour du tag |
+| `helm/delivery` | Chart de l'application (`values-aws.yaml` pour AWS) |
+| `helm/monitoring` | Prometheus, Grafana, tableaux de bord et alertes |
+| `argocd/`, `aws/` | Applications Argo CD et classe de stockage EBS |
+| `k8s/` | Manifestes Kubernetes simples, utilisés avant Helm, et modèle du Secret |
 
 ---
 
