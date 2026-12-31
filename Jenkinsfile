@@ -77,5 +77,31 @@ pipeline {
                 }
             }
         }
+
+        // Écrit le nouveau tag dans Git : Argo CD le voit et déploie les images
+        stage('Deploy') {
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'github_ssh', keyFileVariable: 'CLE')]) {
+                    sh '''
+                        export GIT_SSH_COMMAND="ssh -i $CLE -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+                        DEPOT=git@github.com:OmarAbdallah25/delivery_system.git
+
+                        # On part de la dernière version de la branche
+                        git fetch "$DEPOT" devops
+                        git checkout --detach FETCH_HEAD
+
+                        sed -i "s/^  tag: .*/  tag: \\"$TAG\\"/" helm/delivery/values.yaml
+                        if git diff --quiet; then
+                            echo "Le tag $TAG est deja dans values.yaml"
+                            exit 0
+                        fi
+
+                        git -c user.name=Jenkins -c user.email=jenkins@localhost \\
+                            commit -m "Jenkins : images $TAG" helm/delivery/values.yaml
+                        git push "$DEPOT" HEAD:devops
+                    '''
+                }
+            }
+        }
     }
 }
