@@ -6,6 +6,11 @@ data:
   prometheus.yml: |
     global:
       scrape_interval: {{ .Values.prometheus.scrapeInterval }}
+      # Les alertes sont vérifiées au même rythme
+      evaluation_interval: {{ .Values.prometheus.scrapeInterval }}
+
+    rule_files:
+      - /etc/prometheus/alertes.yml
 
     scrape_configs:
       - job_name: microservices
@@ -29,3 +34,45 @@ data:
             target_label: service
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
+
+      # Le kubelet de chaque Node : CPU et mémoire de tous les conteneurs
+      - job_name: kubernetes
+        kubernetes_sd_configs:
+          - role: node
+        metrics_path: /metrics/resource
+        scheme: https
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          # Le certificat du kubelet est signé par lui-même
+          insecure_skip_verify: true
+
+  alertes.yml: |
+    groups:
+      - name: livraison
+        rules:
+          {{- range .Values.services }}
+          - alert: ServiceEnPanne
+            # Vrai si aucun Pod de ce service ne répond
+            expr: absent(up{job="microservices", service="{{ . }}"} == 1)
+            for: 30s
+            labels:
+              service: {{ . }}
+            annotations:
+              summary: "{{ . }} ne répond plus"
+          {{- end }}
+
+          - alert: TropDErreurs
+            # Plus de 5 % des réponses sont des erreurs du serveur
+            expr: |
+              sum(rate(http_request_duration_seconds_count{status=~"5.."}[5m]))
+                / sum(rate(http_request_duration_seconds_count{route!="/health"}[5m])) > 0.05
+            for: 1m
+            annotations:
+              summary: "Plus de 5 % des requêtes échouent"
+
+          - alert: CommandesSansLivreur
+            expr: sum(waiting_orders) > 0
+            for: 5m
+            annotations:
+              summary: "Des commandes attendent un livreur depuis 5 minutes"

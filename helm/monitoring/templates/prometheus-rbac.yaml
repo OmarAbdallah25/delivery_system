@@ -4,7 +4,7 @@ kind: ServiceAccount
 metadata:
   name: prometheus
 ---
-# Ce qu'il a le droit de faire : lire la liste des Pods, rien d'autre
+# Droit 1 : lire la liste des Pods de l'application
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -23,6 +23,33 @@ metadata:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
+  name: prometheus
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: {{ .Release.Namespace }}
+---
+# Droit 2 : lire la liste des Nodes et leurs chiffres.
+# Un Node n'est dans aucun namespace, il faut donc un ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prometheus
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
   name: prometheus
 subjects:
   - kind: ServiceAccount
