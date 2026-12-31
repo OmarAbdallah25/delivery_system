@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: delivery
+  namespace: argocd
+spec:
+  project: default
+  # Ce qu'on veut : le chart Helm, tel qu'il est sur GitHub
+  source:
+    repoURL: https://github.com/OmarAbdallah25/delivery_system.git
+    targetRevision: devops
+    path: helm/delivery
+  # Où l'appliquer : ce cluster
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
